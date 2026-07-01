@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("default")
+  name      String
+  email     String   @unique
+  avatar    String?
+  role      String   @default("member") // admin, manager, member
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships     Membership[]
+  createdIssues   Issue[]     @relation("IssueCreator")
+  assignedIssues  Issue[]     @relation("IssueAssignee")
+  issueUpdates    IssueUpdate[]
+  issueComments   IssueComment[]
+  dailyReports    DailyReport[]
+  activities      IssueActivity[]
+
+  @@index([tenantId])
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("default")
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships Membership[]
+  issues      Issue[]
+  tags        Tag[]
+  dailyReports DailyReport[]
+
+  @@index([tenantId])
+}
+
+model Membership {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("default")
+  userId      String
+  workspaceId String
+  role        String   @default("member")
+  joinedAt    DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([userId, workspaceId])
+  @@index([tenantId])
+}
+
+model Issue {
+  id            String   @id @default(cuid())
+  tenantId      String   @default("default")
+  workspaceId   String
+  title         String
+  description   String   @default("")
+  status        String   @default("todo") // todo, in_progress, blocked, done
+  priority      String   @default("medium") // low, medium, high, urgent
+  creatorId     String
+  assigneeId    String?
+  plannedDate   String?  // ISO date string
+  dueDate       String?  // ISO date string
+  blockedReason String?
+  completedAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  workspace  Workspace      @relation(fields: [workspaceId], references: [id])
+  creator    User           @relation("IssueCreator", fields: [creatorId], references: [id])
+  assignee   User?          @relation("IssueAssignee", fields: [assigneeId], references: [id])
+  tags       IssueTag[]
+  updates    IssueUpdate[]
+  comments   IssueComment[]
+  activities IssueActivity[]
+  reportLinks DailyReportIssue[]
+
+  @@index([tenantId])
+  @@index([workspaceId])
+  @@index([status])
+  @@index([assigneeId])
+}
+
+model IssueTag {
+  id      String @id @default(cuid())
+  issueId String
+  tagId   String
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  tag   Tag   @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, tagId])
+}
+
+model Tag {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("default")
+  workspaceId String
+  name        String
+  color       String   @default("#6B7280")
+  createdAt   DateTime @default(now())
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id])
+  issues    IssueTag[]
+
+  @@unique([workspaceId, name])
+  @@index([tenantId])
+}
+
+model IssueUpdate {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("default")
+  issueId   String
+  userId    String
+  content   String
+  updateDate String  // ISO date string for the day this update belongs to
+  createdAt DateTime @default(now())
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([issueId])
+  @@index([updateDate])
+}
+
+model IssueComment {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("default")
+  issueId   String
+  userId    String
+  content   String
+  createdAt DateTime @default(now())
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([issueId])
+}
+
+model IssueActivity {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("default")
+  issueId   String
+  userId    String
+  action    String // status_changed, assigned, commented, updated, created, etc.
+  detail    String? // JSON string with details
+  createdAt DateTime @default(now())
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@index([tenantId])
+  @@index([issueId])
+}
+
+model DailyReport {
+  id            String   @id @default(cuid())
+  tenantId      String   @default("default")
+  workspaceId   String
+  ownerType     String   @default("personal") // personal, team
+  ownerUserId   String?  // null for team reports
+  reportDate    String   // ISO date string
+  aiDraft       String?  // AI-generated draft content (JSON)
+  finalContent  String?  // User-edited final content (JSON)
+  status        String   @default("draft") // draft, confirmed
+  generatedByAi Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  workspace  Workspace         @relation(fields: [workspaceId], references: [id])
+  ownerUser  User?             @relation(fields: [ownerUserId], references: [id])
+  issueLinks DailyReportIssue[]
+
+  @@unique([ownerType, ownerUserId, reportDate])
+  @@index([tenantId])
+  @@index([workspaceId])
+  @@index([reportDate])
+  @@index([ownerUserId])
+}
+
+model DailyReportIssue {
+  id        String @id @default(cuid())
+  reportId  String
+  issueId   String
+
+  report DailyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  issue  Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@unique([reportId, issueId])
+}
+
+model AiProvider {
+  id              String   @id @default(cuid())
+  tenantId        String   @default("default")
+  name            String
+  protocol        String   // openai, anthropic
+  baseUrl         String
+  apiKey          String   // MVP: stored as plaintext, marked as limitation
+  model           String
+  temperature     Float    @default(0.7)
+  maxTokens       Int      @default(4096)
+  isDefault       Boolean  @default(false)
+  enabled         Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  generationLogs AiGenerationLog[]
+
+  @@index([tenantId])
+}
+
+model AiGenerationLog {
+  id          String   @id @default(cuid())
+  tenantId    String   @default("default")
+  providerId  String
+  prompt      String
+  response    String?
+  success     Boolean
+  error       String?
+  duration    Int?     // ms
+  createdAt   DateTime @default(now())
+
+  provider AiProvider @relation(fields: [providerId], references: [id])
+
+  @@index([tenantId])
+  @@index([providerId])
+}
